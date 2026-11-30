@@ -1,5 +1,4 @@
 {
-  "id": "z3QREDnv5lNKubTQ",
   "name": "My workflow",
   "nodes": [
     {
@@ -15,7 +14,7 @@
       "typeVersion": 1,
       "position": [
         240,
-        300
+        304
       ],
       "credentials": {
         "mqtt": {
@@ -34,15 +33,15 @@
       "typeVersion": 2,
       "position": [
         480,
-        300
+        304
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO measurement (time, received_at, sensor_id, sequence_number, value, battery_type, confidence_score, raw_condition)\nSELECT NOW(), clock_timestamp(), s.sensor_id, $2::integer, $3::double precision, NULLIF($4, '')::text, NULLIF($5, '')::double precision, NULLIF($6, '')::text\nFROM sensor s\nWHERE s.name = $1;",
+        "query": "INSERT INTO measurement (time, received_at, sensor_id, sequence_number, value, battery_type, confidence_score, raw_condition)\nSELECT NOW(), clock_timestamp(), s.sensor_id, $2::integer, $3::double precision, $4::text, $5::double precision, $6::text\nFROM sensor s\nWHERE s.name = $1;",
         "options": {
-          "queryReplacement": "={{ $json.sensor_id }}, {{ $json.seq }}, {{ $json.value }}, {{ $json.battery_type ?? '' }}, {{ $json.confidence_score ?? '' }}, {{ $json.raw_condition ?? '' }}"
+          "queryReplacement": "={{ [$json.sensor_id, $json.seq, $json.value, $json.battery_type ?? null, $json.confidence_score ?? null, $json.raw_condition ?? null] }}"
         }
       },
       "id": "a1b2c3d4-0003-4000-8000-000000000003",
@@ -50,8 +49,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        760,
-        120
+        768,
+        128
       ],
       "credentials": {
         "postgres": {
@@ -63,7 +62,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO alarm (time, sensor_id, severity, measured_value, threshold_value, message)\nSELECT\n  NOW(),\n  s.sensor_id,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN 'alarm'\n    ELSE 'warning'\n  END,\n  $2::double precision,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN st.alarm_limit\n    ELSE st.warning_limit\n  END,\n  s.name || ' exceeded safety threshold with value ' || $2::text\nFROM sensor s\nJOIN sensor_type st ON s.type_id = st.type_id\nWHERE s.name = $1\n  AND (\n    (st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit)\n    OR (st.warning_limit IS NOT NULL AND $2::double precision >= st.warning_limit)\n  );",
+        "query": "INSERT INTO alarm (sensor_id, time, level, value, threshold)\nSELECT\n  s.sensor_id,\n  NOW(),\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN 'alarm'\n    ELSE 'warning'\n  END,\n  $2::double precision,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN st.alarm_limit\n    ELSE st.warning_limit\n  END\nFROM sensor s\nJOIN sensor_type st ON s.type_id = st.type_id\nWHERE s.name = $1\n  AND (\n    (st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit)\n    OR (st.warning_limit IS NOT NULL AND $2::double precision >= st.warning_limit)\n  );",
         "options": {
           "queryReplacement": "={{ $json.sensor_id }}, {{ $json.value }}"
         }
@@ -73,8 +72,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        760,
-        300
+        768,
+        304
       ],
       "credentials": {
         "postgres": {
@@ -86,9 +85,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH check_err AS (\n  SELECT\n    s.sensor_id,\n    CASE\n      WHEN $1 = 'vision_01' AND LOWER(COALESCE($3, '')) = 'damaged' THEN ARRAY['inspected', 'error', 'DAMAGED']\n      WHEN $1 = 'weight_01' AND ($2::double precision < 0.01 OR $2::double precision > 0.10) THEN ARRAY['received', 'rejected', 'WEIGHT_INVALID']\n      WHEN $1 IN ('volt_01', 'voltage_01') AND $2::double precision > 4.2 THEN ARRAY['discharged', 'error', 'VOLTAGE_HIGH']\n      ELSE NULL\n    END AS err_info\n  FROM sensor s\n  WHERE s.name = $1\n),\nins_bat AS (\n  INSERT INTO battery (chemistry, weight_kg, voltage, condition)\n  SELECT 'Li-ion', 0.045, 3.7, COALESCE(NULLIF($3, ''), 'ok')\n  FROM check_err\n  WHERE err_info IS NOT NULL\n  RETURNING battery_id\n)\nINSERT INTO battery_event (battery_id, sensor_id, time, step, result, error_code)\nSELECT b.battery_id, c.sensor_id, NOW(), c.err_info[1], c.err_info[2], c.err_info[3]\nFROM ins_bat b\nCROSS JOIN check_err c;",
+        "query": "WITH check_err AS (\n  SELECT\n    s.sensor_id,\n    CASE\n      WHEN $1 = 'vision_01' AND LOWER(COALESCE($3, '')) = 'damaged' THEN ARRAY['inspected', 'error', 'DAMAGED']\n      WHEN $1 = 'weight_01' AND ($2::double precision < 0.01 OR $2::double precision > 0.10) THEN ARRAY['received', 'rejected', 'WEIGHT_INVALID']\n      WHEN $1 = 'voltage_01' AND $2::double precision > 2.0 THEN ARRAY['discharged', 'error', 'VOLTAGE_HIGH']\n      ELSE NULL\n    END AS err_info\n  FROM sensor s\n  WHERE s.name = $1\n),\nins_bat AS (\n  INSERT INTO battery (chemistry, weight_kg, voltage, condition)\n  SELECT 'Li-ion', 0.045, 1.5, COALESCE(NULLIF($3, ''), 'ok')\n  FROM check_err\n  WHERE err_info IS NOT NULL\n  RETURNING battery_id\n)\nINSERT INTO battery_event (battery_id, sensor_id, time, step, result, error_code)\nSELECT b.battery_id, c.sensor_id, NOW(), c.err_info[1], c.err_info[2], c.err_info[3]\nFROM ins_bat b\nCROSS JOIN check_err c;",
         "options": {
-          "queryReplacement": "={{ $json.sensor_id }}, {{ $json.value }}, {{ $json.raw_condition ?? '' }}"
+          "queryReplacement": "={{ [$json.sensor_id, $json.value, $json.raw_condition ?? null] }}"
         }
       },
       "id": "a1b2c3d4-0005-4000-8000-000000000005",
@@ -96,7 +95,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        760,
+        768,
         480
       ],
       "credentials": {
@@ -107,6 +106,7 @@
       }
     }
   ],
+  "pinData": {},
   "connections": {
     "MQTT Trigger1": {
       "main": [
@@ -143,6 +143,14 @@
   },
   "active": true,
   "settings": {
-    "executionOrder": "v1"
-  }
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "13916e5c-7ac5-46cc-9172-aba32e941f28",
+  "meta": {
+    "instanceId": "87496ba6753b3a51292c6de2f18f82398f001783b82add388cc1af9f2ca50282"
+  },
+  "nodeGroups": [],
+  "id": "z3QREDnv5lNKubTQ",
+  "tags": []
 }
