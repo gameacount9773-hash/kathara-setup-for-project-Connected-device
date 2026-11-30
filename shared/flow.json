@@ -1,18 +1,21 @@
 {
+  "id": "z3QREDnv5lNKubTQ",
   "name": "My workflow",
   "nodes": [
     {
       "parameters": {
         "topics": "voltcycle/#",
-        "options": {}
+        "options": {
+          "jsonParseBody": true
+        }
       },
-      "id": "32251290-26a7-4b42-b4de-a64c0b9dda5d",
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
       "name": "MQTT Trigger1",
       "type": "n8n-nodes-base.mqttTrigger",
       "typeVersion": 1,
       "position": [
-        0,
-        256
+        240,
+        300
       ],
       "credentials": {
         "mqtt": {
@@ -23,32 +26,32 @@
     },
     {
       "parameters": {
-        "jsCode": "const raw = $input.first().json.message;\nconst data = typeof raw === 'string' ? JSON.parse(raw) : raw;\n\n// 1. 取得感測器名稱\nconst sensorId = data.sensor_id || data.sensor_name || data.sensor;\n\n// 2. 依序尋找可能的數值或狀態欄位\nlet rawVal = data.value ?? data.temperature ?? data.weight ?? data.voltage \n          ?? data.vibration ?? data.co ?? data.h2 ?? data.hf \n          ?? data.smoke ?? data.magnetic ?? data.status ?? data.result \n          ?? data.condition ?? data.classification ?? data.class;\n\n// 若以上都沒對到，自動抓 JSON 裡第一個不是 sensor_id / seq / timestamp 的欄位\nif (rawVal === undefined) {\n  const ignoreKeys = new Set(['sensor_id', 'sensor_name', 'sensor', 'seq', 'sequence_number', 'timestamp', 'time', 'ip', 'mac']);\n  const valKey = Object.keys(data).find(k => !ignoreKeys.has(k));\n  if (valKey) rawVal = data[valKey];\n}\n\n// 3. 轉成數字（避免文字變成 NaN -> null）\nlet numVal = Number(rawVal);\nif (Number.isNaN(numVal)) {\n  const str = String(rawVal).toLowerCase();\n  if (['ok', 'normal', 'pass', 'true', 'yes', 'li-ion'].includes(str)) {\n    numVal = 1;\n  } else if (['damaged', 'error', 'rejected', 'fail', 'false', 'no'].includes(str)) {\n    numVal = 0;\n  } else {\n    numVal = -1; // 其他未知文字分類的預設代碼\n  }\n}\n\nreturn [{\n  json: {\n    sensor_id: sensorId,\n    seq: Number(data.seq ?? data.sequence_number ?? 0),\n    value: numVal,\n    battery_type: data.battery_type ?? null,\n    confidence_score: data.confidence_score !== undefined ? Number(data.confidence_score) : null,\n    raw_condition: data.condition ?? null\n  }\n}];"
+        "jsCode": "const results = [];\n\nfor (const item of $input.all()) {\n  let payload = item.json.message !== undefined ? item.json.message : item.json;\n  if (typeof payload === 'string') {\n    try {\n      payload = JSON.parse(payload);\n    } catch (e) {\n      continue;\n    }\n  }\n\n  const sensorId = payload.sensor_id || payload.sensor || 'unknown';\n  const seq = Number(payload.sequence_number ?? payload.seq ?? 0);\n\n  let rawCondition = payload.raw_condition ?? payload.condition ?? null;\n  let batteryType = payload.battery_type ?? null;\n  let confidenceScore = payload.confidence_score !== undefined && payload.confidence_score !== null\n    ? Number(payload.confidence_score)\n    : null;\n\n  let numVal = 0;\n  if (payload.value !== undefined && payload.value !== null) {\n    if (typeof payload.value === 'string') {\n      rawCondition = rawCondition || payload.value;\n      numVal = payload.value.toLowerCase() === 'damaged' ? 1 : 0;\n    } else {\n      numVal = Number(payload.value);\n    }\n  } else if (payload.temperature !== undefined) {\n    numVal = Number(payload.temperature);\n  } else if (payload.voltage !== undefined) {\n    numVal = Number(payload.voltage);\n  } else if (payload.weight !== undefined) {\n    numVal = Number(payload.weight);\n  } else if (payload.vibration !== undefined) {\n    numVal = Number(payload.vibration);\n  } else if (rawCondition !== null) {\n    numVal = String(rawCondition).toLowerCase() === 'damaged' ? 1 : 0;\n  }\n\n  results.push({\n    json: {\n      sensor_id: sensorId,\n      seq: seq,\n      value: numVal,\n      battery_type: batteryType,\n      confidence_score: confidenceScore,\n      raw_condition: rawCondition\n    }\n  });\n}\n\nreturn results;"
       },
-      "id": "165806ba-fcce-4b09-95ad-4f80c88b83b5",
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
       "name": "Code1",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        224,
-        256
+        480,
+        300
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO measurement (time, sensor_id, sequence_number, value, battery_type, confidence_score, raw_condition)\nVALUES (\n  NOW(),\n  (SELECT sensor_id FROM sensor WHERE name = $1),\n  $2,\n  $3,\n  $4,\n  $5,\n  $6\n);",
+        "query": "INSERT INTO measurement (time, received_at, sensor_id, sequence_number, value, battery_type, confidence_score, raw_condition)\nSELECT NOW(), clock_timestamp(), s.sensor_id, $2::integer, $3::double precision, NULLIF($4, '')::text, NULLIF($5, '')::double precision, NULLIF($6, '')::text\nFROM sensor s\nWHERE s.name = $1;",
         "options": {
-          "queryReplacement": "=={{ $json.sensor_id }}, {{ $json.seq }}, {{ $json.value }}, {{ $json.battery_type }}, {{ $json.confidence_score }}, {{ $json.raw_condition }}"
+          "queryReplacement": "={{ $json.sensor_id }}, {{ $json.seq }}, {{ $json.value }}, {{ $json.battery_type ?? '' }}, {{ $json.confidence_score ?? '' }}, {{ $json.raw_condition ?? '' }}"
         }
       },
-      "id": "fe5a1420-4c4d-4807-809e-3aa625e3d69f",
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
       "name": "PostgreSQL1",
       "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.3,
+      "typeVersion": 2.5,
       "position": [
-        448,
-        176
+        760,
+        120
       ],
       "credentials": {
         "postgres": {
@@ -60,18 +63,41 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO alarm (sensor_id, time, level, value, threshold)\nSELECT\n  s.sensor_id,\n  NOW(),\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2 >= st.alarm_limit THEN 'alarm'\n    ELSE 'warning'\n  END,\n  $2,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2 >= st.alarm_limit THEN st.alarm_limit\n    ELSE st.warning_limit\n  END\nFROM sensor s\nJOIN sensor_type st ON s.type_id = st.type_id\nWHERE s.name = $1\n  AND (\n    (st.alarm_limit IS NOT NULL AND $2 >= st.alarm_limit)\n    OR\n    (st.warning_limit IS NOT NULL AND $2 >= st.warning_limit)\n  );",
+        "query": "INSERT INTO alarm (time, sensor_id, severity, measured_value, threshold_value, message)\nSELECT\n  NOW(),\n  s.sensor_id,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN 'alarm'\n    ELSE 'warning'\n  END,\n  $2::double precision,\n  CASE\n    WHEN st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit THEN st.alarm_limit\n    ELSE st.warning_limit\n  END,\n  s.name || ' exceeded safety threshold with value ' || $2::text\nFROM sensor s\nJOIN sensor_type st ON s.type_id = st.type_id\nWHERE s.name = $1\n  AND (\n    (st.alarm_limit IS NOT NULL AND $2::double precision >= st.alarm_limit)\n    OR (st.warning_limit IS NOT NULL AND $2::double precision >= st.warning_limit)\n  );",
         "options": {
-          "queryReplacement": "=={{ $json.sensor_id }}, {{ $json.value }}"
+          "queryReplacement": "={{ $json.sensor_id }}, {{ $json.value }}"
         }
       },
-      "id": "a9b8c7d6-e5f4-4321-8765-1234567890ab",
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
       "name": "PostgreSQL Alarm",
       "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.3,
+      "typeVersion": 2.5,
       "position": [
-        448,
-        352
+        760,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-writer-cred",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH check_err AS (\n  SELECT\n    s.sensor_id,\n    CASE\n      WHEN $1 = 'vision_01' AND LOWER(COALESCE($3, '')) = 'damaged' THEN ARRAY['inspected', 'error', 'DAMAGED']\n      WHEN $1 = 'weight_01' AND ($2::double precision < 0.01 OR $2::double precision > 0.10) THEN ARRAY['received', 'rejected', 'WEIGHT_INVALID']\n      WHEN $1 IN ('volt_01', 'voltage_01') AND $2::double precision > 4.2 THEN ARRAY['discharged', 'error', 'VOLTAGE_HIGH']\n      ELSE NULL\n    END AS err_info\n  FROM sensor s\n  WHERE s.name = $1\n),\nins_bat AS (\n  INSERT INTO battery (chemistry, weight_kg, voltage, condition)\n  SELECT 'Li-ion', 0.045, 3.7, COALESCE(NULLIF($3, ''), 'ok')\n  FROM check_err\n  WHERE err_info IS NOT NULL\n  RETURNING battery_id\n)\nINSERT INTO battery_event (battery_id, sensor_id, time, step, result, error_code)\nSELECT b.battery_id, c.sensor_id, NOW(), c.err_info[1], c.err_info[2], c.err_info[3]\nFROM ins_bat b\nCROSS JOIN check_err c;",
+        "options": {
+          "queryReplacement": "={{ $json.sensor_id }}, {{ $json.value }}, {{ $json.raw_condition ?? '' }}"
+        }
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "PostgreSQL Battery Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        480
       ],
       "credentials": {
         "postgres": {
@@ -81,7 +107,6 @@
       }
     }
   ],
-  "pinData": {},
   "connections": {
     "MQTT Trigger1": {
       "main": [
@@ -106,6 +131,11 @@
             "node": "PostgreSQL Alarm",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "PostgreSQL Battery Check",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -113,15 +143,6 @@
   },
   "active": true,
   "settings": {
-    "executionOrder": "v1",
-    "binaryMode": "separate"
-  },
-  "versionId": "65f125c9-9422-404e-91bb-e159b00caf3d",
-  "meta": {
-    "templateCredsSetupCompleted": true,
-    "instanceId": "bf41705776c63b9dadaacaf46fa21de31954b1d14fe098a6330d33a813204ad9"
-  },
-  "nodeGroups": [],
-  "id": "z3QREDnv5lNKubTQ",
-  "tags": []
+    "executionOrder": "v1"
+  }
 }
