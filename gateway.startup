@@ -60,7 +60,7 @@ chmod 600 /etc/mosquitto/passwd
 
 # Configure Mosquitto
 cat > /etc/mosquitto/mosquitto.conf <<'EOF'
-listener 1883 0.0.0.0
+listener 1883 192.168.1.10
 allow_anonymous false
 password_file /etc/mosquitto/passwd
 EOF
