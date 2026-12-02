@@ -7,7 +7,7 @@ BROKER_IP = "192.168.1.10"
 MQTT_TOPIC = "voltcycle/sorting/weight/01"
 
 
-def simulate_weight():
+def simulate_weight(seq):
     # 模擬正常電池重量範圍（kg），並偶爾產生偏重/異常值方便測試告警或篩選
     val = random.choices(
         [
@@ -16,11 +16,18 @@ def simulate_weight():
         ],
         weights=[0.9, 0.1],
     )[0]
-    return {"sensor_id": "weight_01", "value": val, "unit": "kg"}
+    return {
+        "sensor_id": "weight_01",
+        "sequence_number": seq,
+        "value": val,
+        "unit": "kg",
+    }
 
 
+seq = 0
 while True:
-    payload_str = json.dumps(simulate_weight())
+    seq += 1
+    payload_str = json.dumps(simulate_weight(seq))
     subprocess.run(
         ["mosquitto_pub", "-h", BROKER_IP, "-t", MQTT_TOPIC, "-m", payload_str],
         stdout=subprocess.DEVNULL,
