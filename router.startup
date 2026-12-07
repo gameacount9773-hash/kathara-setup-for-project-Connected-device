@@ -30,6 +30,12 @@ iptables -A FORWARD -i eth1 -d 192.168.1.10 -p tcp --dport 1883 -j ACCEPT
 # E. Whitelist 3: Allow Sorting VLAN (eth2) to reach Gateway MQTT broker (Port 1883)
 iptables -A FORWARD -i eth2 -d 192.168.1.10 -p tcp --dport 1883 -j ACCEPT
 
+# Network QoS: Prioritize Safety VLAN (192.168.10.0/24) toward Gateway
+MGMT_IF=$(ip -o route get 192.168.1.10 | awk '{print $3}')
+tc qdisc replace dev $MGMT_IF root handle 1: prio
+tc filter add dev $MGMT_IF protocol ip parent 1:0 prio 1 u32 match ip src 192.168.10.0/24 flowid 1:1
+tc filter add dev $MGMT_IF protocol ip parent 1:0 prio 2 u32 match ip src 192.168.20.0/24 flowid 1:2
+
 # ==========================================
 # 3. DHCP Server & Static MAC Reservations
 # ==========================================
