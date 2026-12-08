@@ -1,3 +1,11 @@
+import json
+import random
+import subprocess
+import time
+
+BROKER_IP = "192.168.1.10"
+MQTT_TOPIC = "voltcycle/safety/gas/01"  # CO
+
 def simulate_co(seq):
     val = random.choices(
         [
